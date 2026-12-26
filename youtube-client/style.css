@@ -168,6 +168,33 @@ body.player-open #tabs { display: none; }
 #stage-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,.7); padding: 8px 14px; border-radius: 10px; font-size: 14px; text-align: center; max-width: 85%; }
 #stage-msg:empty { display: none; }
 
+/* fullscreen */
+#fs-btn { position: absolute; right: 6px; bottom: 6px; z-index: 2; width: 36px; height: 36px; border-radius: 18px; background: rgba(0,0,0,.55); font-size: 18px; }
+#stage.audio #fs-btn, #fs-ui { display: none; }
+#player.fs #stage { position: fixed; inset: 0; z-index: 80; width: 100vw; height: 100vh; height: 100dvh; aspect-ratio: auto; max-height: none; }
+#player.fs #fs-btn { display: none; }
+@media (orientation: portrait) {
+  #player.fs.rotate #stage { inset: auto; top: 50%; left: 50%; width: 100vh; width: 100dvh; height: 100vw; transform: translate(-50%, -50%) rotate(90deg); }
+}
+#player.fs #fs-ui {
+  display: flex; position: absolute; inset: 0; z-index: 3; flex-direction: column; justify-content: space-between;
+  background: linear-gradient(rgba(0,0,0,.6), transparent 28%, transparent 68%, rgba(0,0,0,.65));
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+/* rotated: the element's left edge sits under the notch, its right edge over the home indicator */
+@media (orientation: portrait) {
+  #player.fs.rotate #fs-ui { padding: 8px max(14px, var(--bottom)) 8px max(14px, var(--top)); }
+}
+#player.fs.ui #fs-ui { opacity: 1; pointer-events: auto; }
+.fs-top { display: flex; align-items: center; gap: 8px; }
+#fs-title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-mid { display: flex; justify-content: center; align-items: center; gap: 44px; }
+.fs-mid .icon-btn { font-size: 26px; width: 58px; height: 58px; border-radius: 29px; background: rgba(0,0,0,.45); }
+.fs-mid .icon-btn.big { width: 68px; height: 68px; border-radius: 34px; font-size: 30px; }
+.fs-bottom { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.fs-bottom input { flex: 1; }
+
 #controls { padding: 6px 14px 0; flex: none; }
 .seek-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--fg2); font-variant-numeric: tabular-nums; }
 .seek-row input { flex: 1; }

@@ -43,6 +43,24 @@
         <video id="video" playsinline webkit-playsinline muted preload="auto" crossorigin="anonymous"></video>
         <img id="poster" alt="">
         <div id="stage-msg"></div>
+        <button id="fs-btn" aria-label="Fullscreen">&#x26F6;</button>
+        <div id="fs-ui">
+          <div class="fs-top">
+            <button class="icon-btn" id="fs-exit" aria-label="Exit fullscreen">&#10005;</button>
+            <div id="fs-title"></div>
+            <button class="icon-btn" id="fs-rotate" aria-label="Rotate">&#10227;</button>
+          </div>
+          <div class="fs-mid">
+            <button class="icon-btn" id="fs-back" aria-label="Back 10s">&#8634;<small>10</small></button>
+            <button class="icon-btn big" id="fs-play" aria-label="Play/pause">&#9654;</button>
+            <button class="icon-btn" id="fs-fwd" aria-label="Forward 10s">&#8635;<small>10</small></button>
+          </div>
+          <div class="fs-bottom">
+            <span id="fs-cur">0:00</span>
+            <input type="range" id="fs-seek" min="0" max="1000" value="0" step="1">
+            <span id="fs-dur">0:00</span>
+          </div>
+        </div>
       </div>
       <div id="controls">
         <div class="seek-row">
@@ -63,6 +81,7 @@
           <span id="vol-val">100%</span>
         </div>
         <div class="chip-row">
+          <button class="chip" id="c-fs">&#x26F6; Fullscreen</button>
           <button class="chip" id="c-speed">1&times;</button>
           <button class="chip" id="c-quality">360p</button>
           <button class="chip" id="c-audio">Audio only</button>

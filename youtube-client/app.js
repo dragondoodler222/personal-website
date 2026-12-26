@@ -1030,6 +1030,7 @@ function expandPlayer() {
   document.body.classList.add('player-open');
 }
 function minimizePlayer() {
+  exitFs();
   $('#player').classList.remove('expanded');
   document.body.classList.remove('player-open');
 }
@@ -1038,7 +1039,8 @@ function minimizePlayer() {
 const E = P.engine;
 function syncPlayButtons() {
   const icon = E.paused ? '▶' : '❚❚';
-  $('#c-play').textContent = icon; $('#mini-play').textContent = icon;
+  $('#c-play').textContent = icon; $('#mini-play').textContent = icon; $('#fs-play').textContent = icon;
+  if (E.paused && isFs()) showFsUi();
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = E.paused ? 'paused' : 'playing';
 }
 E.addEventListener('state', () => { syncPlayButtons(); if (E.paused) P.saveHistory(true); });
@@ -1054,6 +1056,11 @@ E.addEventListener('time', () => {
     $('#t-cur').textContent = fmtTime(t);
   }
   $('#t-dur').textContent = fmtTime(d);
+  if (isFs() && !P.dragging) {
+    $('#fs-seek').value = d ? Math.round((t / d) * 1000) : 0;
+    $('#fs-cur').textContent = fmtTime(t);
+    $('#fs-dur').textContent = fmtTime(d);
+  }
   $('#mini-progress div').style.width = d ? `${(t / d) * 100}%` : '0';
   P.saveHistory();
   for (const s of P.segments) {
@@ -1116,7 +1123,75 @@ $('#c-back').onclick = () => E.seek(E.currentTime - 10);
 $('#c-fwd').onclick = () => E.seek(E.currentTime + 10);
 $('#c-prev').onclick = () => P.prev();
 $('#c-next').onclick = () => P.next();
-$('#stage').onclick = () => { if (E.mode !== 'none') E.toggle(); };
+// ---- fullscreen
+// iPhone Safari has no Fullscreen API for anything but a bare <video> (whose native player
+// would only control the muted video track), so fullscreen is done in CSS: the stage covers
+// the screen, and if the phone is held upright it's rotated 90° so you don't need to turn
+// off rotation lock. Where the real Fullscreen API exists (iPad, Android, desktop) we use it too.
+const playerEl = $('#player');
+const stage = $('#stage');
+const landscape = matchMedia('(orientation: landscape)');
+let fsAuto = false;
+let fsHideTimer;
+function isFs() { return playerEl.classList.contains('fs'); }
+function showFsUi() {
+  playerEl.classList.add('ui');
+  clearTimeout(fsHideTimer);
+  fsHideTimer = setTimeout(() => { if (!E.paused && !P.dragging) playerEl.classList.remove('ui'); }, 3500);
+}
+function enterFs(auto = false) {
+  if (!P.current || isFs()) return;
+  if (!E.hasVideo) { if (!auto) toast('Turn off “Audio only” to watch fullscreen'); return; }
+  fsAuto = auto;
+  const v = $('#video');
+  const portraitVideo = v.videoWidth > 0 && v.videoHeight > v.videoWidth;
+  playerEl.classList.add('fs');
+  playerEl.classList.toggle('rotate', !portraitVideo);
+  $('#fs-title').textContent = P.current.title || '';
+  $('#fs-dur').textContent = fmtTime(E.duration);
+  if (!auto && document.fullscreenEnabled && stage.requestFullscreen) {
+    stage.requestFullscreen()
+      .then(() => screen.orientation?.lock?.(portraitVideo ? 'portrait' : 'landscape'))
+      .then(() => playerEl.classList.remove('rotate'))
+      .catch(() => {});
+  }
+  showFsUi();
+}
+function exitFs() {
+  if (!isFs()) return;
+  playerEl.classList.remove('fs', 'rotate', 'ui');
+  fsAuto = false;
+  try { screen.orientation?.unlock?.(); } catch { /* ignore */ }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && isFs() && !fsAuto) exitFs(); });
+// Turning the phone sideways while the player is open goes fullscreen (and back), like YouTube.
+landscape.addEventListener('change', () => {
+  if (landscape.matches) {
+    if (playerEl.classList.contains('expanded') && !isFs()) enterFs(true);
+  } else if (fsAuto) {
+    exitFs();
+  }
+});
+stage.onclick = () => {
+  if (isFs()) {
+    if (playerEl.classList.contains('ui')) playerEl.classList.remove('ui'); else showFsUi();
+    return;
+  }
+  if (E.mode !== 'none') E.toggle();
+};
+const fsBtn = (id, fn) => { $(id).onclick = (e) => { e.stopPropagation(); fn(); showFsUi(); }; };
+$('#fs-btn').onclick = (e) => { e.stopPropagation(); enterFs(); };
+$('#c-fs').onclick = () => enterFs();
+$('#fs-exit').onclick = (e) => { e.stopPropagation(); exitFs(); };
+fsBtn('#fs-play', () => E.toggle());
+fsBtn('#fs-back', () => E.seek(E.currentTime - 10));
+fsBtn('#fs-fwd', () => E.seek(E.currentTime + 10));
+fsBtn('#fs-rotate', () => playerEl.classList.toggle('rotate'));
+const fsSeek = $('#fs-seek');
+fsSeek.onclick = (e) => e.stopPropagation();
+fsSeek.oninput = () => { P.dragging = true; showFsUi(); $('#fs-cur').textContent = fmtTime((fsSeek.value / 1000) * E.duration); };
+fsSeek.onchange = () => { E.seek((fsSeek.value / 1000) * E.duration); P.dragging = false; showFsUi(); };
 const seek = $('#seek');
 seek.oninput = () => { P.dragging = true; $('#t-cur').textContent = fmtTime((seek.value / 1000) * E.duration); };
 seek.onchange = () => { E.seek((seek.value / 1000) * E.duration); P.dragging = false; };
