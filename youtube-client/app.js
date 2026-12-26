@@ -671,6 +671,7 @@ async function viewSettings(_, __, tk) {
     <h3 class="sec">Playback</h3>
     ${toggle('mix', 'Mix with other audio', 'Keeps Spotify etc. playing underneath. While on, audio follows the silent switch and may stop when the screen locks.')}
     ${toggle('webAudio', 'Custom volume control (0–200%)', 'Turn off only if videos play with no sound. Reopen the app after changing.')}
+    ${toggle('keepAwake', 'Keep screen on while watching', 'Like the YouTube app. Not in audio-only mode or while paused.')}
     ${toggle('audioOnly', 'Start in audio-only mode', 'Saves data; toggle per video with the “Audio only” chip')}
     ${select('quality', 'Streaming quality (max)', q)}
     ${toggle('autoplay', 'Autoplay next in queue')}
@@ -1048,6 +1049,33 @@ E.addEventListener('buffering', (e) => P.stageMsg(e.detail ? 'Buffering…' : ''
 E.addEventListener('waiting', () => P.stageMsg('Buffering…'));
 E.addEventListener('playing', () => P.stageMsg(''));
 E.addEventListener('needsTap', () => P.stageMsg('Tap ▶ to start'));
+// Keep the screen awake while video is playing (Screen Wake Lock API).
+let wakeLock = null;
+let wakeBusy = false;
+async function updateWakeLock() {
+  if (wakeBusy || !('wakeLock' in navigator)) return;
+  const want = settings().keepAwake && !E.paused && E.hasVideo && !!P.current && document.visibilityState === 'visible';
+  wakeBusy = true;
+  try {
+    if (want && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock) {
+      const l = wakeLock; wakeLock = null;
+      await l.release();
+    }
+  } catch { wakeLock = null; } finally { wakeBusy = false; }
+}
+E.addEventListener('state', updateWakeLock);
+E.addEventListener('playing', updateWakeLock);
+document.addEventListener('visibilitychange', updateWakeLock);
+setInterval(updateWakeLock, 5000); // catches audio-only toggles, settings changes, etc.
+E.addEventListener('videoswitch', () => P.updateStage({ videoUrl: P.streams?.video?.url }));
+E.addEventListener('switchfail', () => {
+  if (P.prevStreams) P.streams = P.prevStreams;
+  P.updateStage({ videoUrl: P.streams?.video?.url });
+  toast('Couldn’t load that quality');
+});
 E.addEventListener('meta', () => { $('#t-dur').textContent = fmtTime(E.duration); });
 E.addEventListener('time', () => {
   const t = E.currentTime; const d = E.duration;
@@ -1143,7 +1171,7 @@ function enterFs(auto = false) {
   if (!P.current || isFs()) return;
   if (!E.hasVideo) { if (!auto) toast('Turn off “Audio only” to watch fullscreen'); return; }
   fsAuto = auto;
-  const v = $('#video');
+  const v = E.v;
   const portraitVideo = v.videoWidth > 0 && v.videoHeight > v.videoWidth;
   playerEl.classList.add('fs');
   playerEl.classList.toggle('rotate', !portraitVideo);
@@ -1218,9 +1246,13 @@ $('#c-quality').onclick = () => {
     label: `${P.streams.video?.height === h ? '✓ ' : ''}${h}p`,
     fn: () => {
       P.quality = h; setSetting('quality', h);
+      P.prevStreams = P.streams;
       P.streams = api.pickStreams(P.info, h);
-      if (E.mode === 'dual') { if (!P.audioOnly) E.setVideo(P.streams.video?.url); } else P.start(E.currentTime);
-      P.updateStage({ videoUrl: P.streams.video?.url });
+      if (E.mode !== 'dual') { P.start(E.currentTime); return; }
+      if (P.audioOnly) { P.updateStage({ videoUrl: P.streams.video?.url }); return; }
+      // Keep playing the current quality until the new one has caught up (see Engine.switchVideo).
+      E.switchVideo(P.streams.video?.url);
+      $('#c-quality').textContent = `${P.streams.video?.height}p…`;
     },
   })));
 };

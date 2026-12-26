@@ -10,6 +10,7 @@ const DEFAULTS = {
   volume: 1,               // 0..2 gain
   webAudio: true,          // route audio through Web Audio (needed for the volume slider on iOS)
   speed: 1,
+  keepAwake: true,         // keep the screen on while a video (not audio-only) is playing
   autoplay: true,          // play next item in the queue when one ends
   autoRelated: false,      // when queue runs out, play a related video
   history: true,

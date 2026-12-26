@@ -27,8 +27,16 @@ function silentWav() {
 export class Engine extends EventTarget {
   constructor(videoEl) {
     super();
+    // Two <video> elements: the visible one (this.v) and a hidden standby used to load a new
+    // quality in the background so the switch is seamless.
+    const standby = videoEl.cloneNode(false);
+    standby.removeAttribute('id');
+    standby.classList.add('standby');
+    videoEl.after(standby);
+    this.vids = [videoEl, standby];
+    for (const v of this.vids) { v.muted = true; v.crossOrigin = 'anonymous'; }
     this.v = videoEl;
-    this.v.muted = true;
+    this.pending = null;         // in-progress quality switch
     this.a = new Audio();
     this.a.crossOrigin = 'anonymous';
     this.a.preload = 'auto';
@@ -43,7 +51,7 @@ export class Engine extends EventTarget {
     this.silent = silentWav();
     this.hasVideo = false;
 
-    for (const el of [this.a, this.v]) {
+    for (const el of [this.a, ...this.vids]) {
       el.addEventListener('play', () => this.onMaster(el, 'play'));
       el.addEventListener('pause', () => this.onMaster(el, 'pause'));
       el.addEventListener('timeupdate', () => this.onMaster(el, 'time'));
@@ -58,22 +66,19 @@ export class Engine extends EventTarget {
     });
     // Video stalls → hold the audio so they stay together (only while visible; iOS pauses
     // background video on its own and we don't want that to stop the audio).
-    this.v.addEventListener('waiting', () => {
-      if (this.mode === 'dual' && this.hasVideo && !this.a.paused && document.visibilityState === 'visible') {
-        this.buffering = true;
-        this.a.pause();
-        this.emit('buffering', true);
-      }
-    });
-    const resumeFromBuffer = () => {
-      if (this.buffering) {
-        this.buffering = false;
-        this.a.play().catch(() => {});
-        this.emit('buffering', false);
-      }
-    };
-    this.v.addEventListener('canplay', resumeFromBuffer);
-    this.v.addEventListener('playing', resumeFromBuffer);
+    for (const v of this.vids) {
+      v.addEventListener('waiting', () => {
+        if (v !== this.v) return;
+        if (this.mode === 'dual' && this.hasVideo && !this.a.paused && document.visibilityState === 'visible') {
+          this.buffering = true;
+          this.a.pause();
+          this.emit('buffering', true);
+        }
+      });
+      const resume = () => { if (v === this.v) this.resumeFromBuffer(); };
+      v.addEventListener('canplay', resume);
+      v.addEventListener('playing', resume);
+    }
     setInterval(() => this.sync(), 800);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
@@ -81,6 +86,13 @@ export class Engine extends EventTarget {
         this.sync(true);
       }
     });
+  }
+
+  resumeFromBuffer() {
+    if (!this.buffering) return;
+    this.buffering = false;
+    this.a.play().catch(() => {});
+    this.emit('buffering', false);
   }
 
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
@@ -137,7 +149,7 @@ export class Engine extends EventTarget {
       this.gain.gain.value = this.volume;
       this.gain.connect(this.ctx.destination);
       this.ctx.createMediaElementSource(this.a).connect(this.gain);
-      this.ctx.createMediaElementSource(this.v).connect(this.gain);
+      for (const v of this.vids) this.ctx.createMediaElementSource(v).connect(this.gain);
     } catch (e) {
       console.warn('Web Audio unavailable, volume slider limited', e);
       this.ctx = null; this.gain = null;
@@ -167,6 +179,7 @@ export class Engine extends EventTarget {
   // src: { audioUrl, videoUrl, muxedUrl, start, audioOnly }
   async load(src) {
     this.buffering = false;
+    this.cancelSwitch();
     this.src = src;
     this.pendingStart = src.start > 0 ? src.start : 0;
     this.a.pause(); this.v.pause();
@@ -223,15 +236,16 @@ export class Engine extends EventTarget {
 
   setRate(r) { this.rate = r; this.applyRate(); }
   applyRate() {
-    for (const el of [this.a, this.v]) {
+    for (const el of [this.a, ...this.vids]) {
       el.playbackRate = this.rate;
       el.preservesPitch = true;
     }
   }
 
-  // Switch video on/off or change its quality without interrupting audio (dual mode only).
+  // Switch video on/off, or hard-switch its source (dual mode only).
   setVideo(url) {
     if (this.mode !== 'dual') return;
+    this.cancelSwitch();
     if (!url) {
       this.hasVideo = false;
       this.clearEl(this.v);
@@ -247,8 +261,79 @@ export class Engine extends EventTarget {
     }, { once: true });
   }
 
+  // Change video quality without a stall: the current element keeps playing whatever it has
+  // buffered while the standby element loads the new stream a little ahead of the playhead.
+  // When the playhead reaches that point they swap. If the old stream's buffer runs dry first,
+  // playback holds (as for any stall) and the swap happens as soon as the new one is ready.
+  switchVideo(url) {
+    if (this.mode !== 'dual' || !this.hasVideo || this.v.readyState < 2) { this.setVideo(url); return; }
+    this.cancelSwitch();
+    const next = this.vids.find((x) => x !== this.v);
+    const sw = { next, url, ready: false, target: 0 };
+    this.pending = sw;
+    const seekAhead = () => {
+      const idle = this.a.paused || this.buffering;
+      const end = Number.isFinite(this.a.duration) ? this.a.duration - 0.3 : Infinity;
+      sw.ready = false;
+      sw.target = Math.min(this.a.currentTime + (idle ? 0 : 2.5 * this.rate), end);
+      next.currentTime = sw.target;
+    };
+    const onMeta = () => { next.playbackRate = this.rate; next.preservesPitch = true; seekAhead(); };
+    const onSeeked = () => { if (Math.abs(next.currentTime - sw.target) < 0.5) sw.ready = true; };
+    const onError = () => { this.cancelSwitch(); this.emit('switchfail'); };
+    next.addEventListener('loadedmetadata', onMeta);
+    next.addEventListener('seeked', onSeeked);
+    next.addEventListener('error', onError);
+    sw.cleanup = () => {
+      next.removeEventListener('loadedmetadata', onMeta);
+      next.removeEventListener('seeked', onSeeked);
+      next.removeEventListener('error', onError);
+      clearInterval(sw.timer);
+      clearTimeout(sw.giveUp);
+    };
+    next.muted = true;
+    next.src = url;
+    sw.timer = setInterval(() => {
+      if (!sw.ready || next.readyState < 2) return;
+      const t = this.a.currentTime;
+      if (this.a.paused || this.buffering) {
+        // Not advancing: line the new stream up with the playhead and swap right away.
+        if (Math.abs(t - sw.target) > 0.15) seekAhead(); else this.commitSwitch(sw);
+        return;
+      }
+      if (t > sw.target + 0.6 || t < sw.target - 4 * this.rate - 1) { seekAhead(); return; } // user seeked
+      if (t >= sw.target - 0.03) this.commitSwitch(sw);
+    }, 40);
+    // Safety net: if the new stream never gets ready, fall back to a plain switch.
+    sw.giveUp = setTimeout(() => { if (this.pending === sw) this.setVideo(url); }, 30000);
+  }
+
+  commitSwitch(sw) {
+    sw.cleanup();
+    this.pending = null;
+    const old = this.v;
+    const next = sw.next;
+    this.v = next;
+    next.classList.remove('standby');
+    old.classList.add('standby');
+    if (Math.abs(next.currentTime - this.a.currentTime) > 0.3) next.currentTime = this.a.currentTime;
+    if (!this.a.paused) next.play().catch(() => {});
+    this.clearEl(old);
+    this.resumeFromBuffer();
+    this.emit('videoswitch');
+  }
+
+  cancelSwitch() {
+    const sw = this.pending;
+    if (!sw) return;
+    sw.cleanup();
+    this.pending = null;
+    this.clearEl(sw.next);
+  }
+
   stop() {
     this.buffering = false;
+    this.cancelSwitch();
     this.clearEl(this.a);
     this.clearEl(this.v);
     this.mode = 'none';
