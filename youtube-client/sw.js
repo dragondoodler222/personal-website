@@ -1,6 +1,6 @@
 // App-shell cache so the app opens offline (downloads live in IndexedDB, not here).
 // Network-first for our own files so updates show up on the next launch.
-const CACHE = 'tube-shell-v5';
+const CACHE = 'tube-shell-v6';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'db.js', 'api.js', 'player.js',
   'downloads.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',

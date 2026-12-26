@@ -846,6 +846,65 @@ function shareLink(m) {
   else navigator.clipboard?.writeText(url).then(() => toast('Link copied'));
 }
 
+// Escape text, then make links and timestamps (e.g. 1:23) clickable.
+function richText(text) {
+  return esc(text)
+    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])((?:\d{1,2}:)?\d{1,2}:\d{2})(?=[\s).,]|$)/gm, (_, p, t) => `${p}<a href="#" data-seek="${t.split(':').reduce((a, x) => a * 60 + +x, 0)}">${t}</a>`);
+}
+
+// ---- comments (lazy: only fetched when the Comments section is opened)
+function commentHtml(c) {
+  const thumb = typeof c.authorThumbnail === 'string' ? c.authorThumbnail : api.bestAvatar(c.authorThumbnails || []);
+  return `<div class="cmt">
+    <img class="avatar sm" src="${esc(thumb)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+    <div class="cmt-body">
+      <div class="cmt-head">${c.isPinned ? '📌 ' : ''}<a href="#/channel/${esc(c.authorId)}" class="${c.authorIsChannelOwner ? 'owner' : ''}">${esc(c.author)}</a> · ${esc(c.publishedText || '')}${c.isEdited ? ' (edited)' : ''}</div>
+      <div class="cmt-text">${richText(c.content || '')}</div>
+      <div class="cmt-foot">${c.likeCount ? `👍 ${fmtCount(c.likeCount)}` : ''}${c.replies?.replyCount ? ` <button class="link" data-creplies="${esc(c.replies.continuation)}">${c.replies.replyCount} ${c.replies.replyCount === 1 ? 'reply' : 'replies'}</button>` : ''}</div>
+      <div class="cmt-replies"></div>
+    </div></div>`;
+}
+async function loadComments(id, sort, cont = '') {
+  const body = $('#c-body');
+  if (!body) return;
+  if (!cont) {
+    P.commentSort = sort;
+    body.innerHTML = `<div class="chips c-sort">${[['top', 'Top'], ['new', 'Newest']].map(([k, l]) => `<button class="chip ${k === sort ? 'on' : ''}" data-csort="${k}">${l}</button>`).join('')}</div><div id="c-list">${loading}</div>`;
+  }
+  const list = $('#c-list');
+  try {
+    const r = await api.comments(id, { sort, continuation: cont });
+    if (P.current?.id !== id || P.commentSort !== sort) return;
+    if (!cont) {
+      list.innerHTML = '';
+      $('#comments summary').textContent = `Comments${r.commentCount ? ` (${fmtCount(r.commentCount)})` : ''}`;
+    }
+    $('#c-more')?.remove();
+    list.insertAdjacentHTML('beforeend', (r.comments || []).map(commentHtml).join('')
+      + (r.continuation ? `<button class="btn wide" id="c-more" data-ccont="${esc(r.continuation)}">More comments</button>` : ''));
+    if (!cont && !(r.comments || []).length) list.innerHTML = '<p class="empty">No comments.</p>';
+  } catch (e) {
+    if (!cont) list.innerHTML = `<p class="empty">Comments unavailable: ${esc(e.message)}</p>`;
+    else toast(e.message);
+    $('#c-more')?.removeAttribute('disabled');
+  }
+}
+async function loadReplies(btn) {
+  const box = btn.closest('.cmt-body').querySelector(':scope > .cmt-replies');
+  const id = P.current?.id;
+  btn.disabled = true; btn.textContent = 'Loading…';
+  try {
+    const r = await api.comments(id, { continuation: btn.dataset.creplies });
+    if (P.current?.id !== id) return;
+    btn.remove();
+    box.insertAdjacentHTML('beforeend', (r.comments || []).map(commentHtml).join('')
+      + (r.continuation ? `<button class="link" data-creplies="${esc(r.continuation)}">More replies</button>` : ''));
+  } catch (e) {
+    toast(e.message); btn.disabled = false; btn.textContent = 'Retry replies';
+  }
+}
+
 // ============================================================ player UI
 const P = {
   engine: new Engine($('#video')),
@@ -934,9 +993,7 @@ const P = {
     if (!m) { $('#info').innerHTML = ''; return; }
     const info = this.info || {};
     const followed = subsSet.has(m.authorId);
-    const desc = esc(info.description || '')
-      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
-      .replace(/(^|[\s(])((?:\d{1,2}:)?\d{1,2}:\d{2})(?=[\s)]|$)/gm, (_, p, t) => `${p}<a href="#" data-seek="${t.split(':').reduce((a, x) => a * 60 + +x, 0)}">${t}</a>`);
+    const desc = richText(info.description || '');
     const related = (info.recommendedVideos || []).map(api.toMeta);
     this.related = related;
     const upNext = this.queue.slice(this.index + 1, this.index + 21);
@@ -958,8 +1015,11 @@ const P = {
         <button data-pact="more">⋯<span>More</span></button>
       </div>
       ${info.description ? `<details class="desc"><summary>Description</summary><div>${desc}</div></details>` : ''}
+      ${this.local && navigator.onLine === false ? '' : '<details class="desc comments" id="comments"><summary>Comments</summary><div id="c-body"></div></details>'}
       ${upNext.length ? `<h3 class="sec">Up next <a class="link" href="#/queue">Queue (${this.queue.length})</a></h3>${upNext.map((x, i) => card(x, `queue:${this.index + 1 + i}`)).join('')}` : ''}
       ${related.length ? `<h3 class="sec">Related</h3>${related.map((x) => card(x, 'related')).join('')}` : ''}`;
+    const det = $('#comments');
+    if (det) det.addEventListener('toggle', () => { if (det.open && !det.dataset.loaded) { det.dataset.loaded = '1'; loadComments(m.id, 'top'); } });
   },
 
   updateMediaSession() {
@@ -1288,6 +1348,12 @@ $('#c-sleep').onclick = () => {
 };
 
 $('#info').addEventListener('click', async (e) => {
+  const cs = e.target.closest('[data-csort]');
+  if (cs) { if (P.current && cs.dataset.csort !== P.commentSort) loadComments(P.current.id, cs.dataset.csort); return; }
+  const cm = e.target.closest('[data-ccont]');
+  if (cm) { cm.disabled = true; cm.textContent = 'Loading…'; loadComments(P.current.id, P.commentSort, cm.dataset.ccont); return; }
+  const cr = e.target.closest('[data-creplies]');
+  if (cr) { loadReplies(cr); return; }
   const s = e.target.closest('[data-seek]');
   if (s) { e.preventDefault(); E.seek(+s.dataset.seek); return; }
   if (e.target.closest('a[href^="#/"]')) { minimizePlayer(); return; }

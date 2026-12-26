@@ -234,8 +234,20 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .act-row button:active { background: var(--bg3); }
 .desc { background: var(--bg2); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 .desc summary { font-weight: 550; }
-.desc div { white-space: pre-wrap; word-break: break-word; font-size: 13.5px; margin-top: 8px; color: #d6d6dc; }
+.desc > div { white-space: pre-wrap; word-break: break-word; font-size: 13.5px; margin-top: 8px; color: #d6d6dc; }
 .desc a { color: #6fb3ff; }
+.comments > div { white-space: normal !important; font-size: 14px !important; color: var(--fg) !important; }
+.c-sort { margin: 4px 0 8px; }
+.cmt { display: flex; gap: 10px; padding: 8px 0; }
+.avatar.sm { width: 30px; height: 30px; }
+.cmt-body { flex: 1; min-width: 0; }
+.cmt-head { font-size: 12px; color: var(--fg2); }
+.cmt-head a { color: var(--fg2); font-weight: 600; }
+.cmt-head a.owner { background: var(--bg3); color: var(--fg); padding: 0 5px; border-radius: 8px; }
+.cmt-text { white-space: pre-wrap; word-break: break-word; margin: 2px 0 4px; font-size: 14px; }
+.cmt-foot { font-size: 12px; color: var(--fg2); display: flex; gap: 12px; align-items: center; }
+.cmt-replies .cmt { padding: 6px 0; }
+.cmt-replies > .link { margin: 4px 0; }
 
 /* ---------- sheet & toast ---------- */
 #sheet-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.5); }

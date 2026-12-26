@@ -76,6 +76,8 @@ export const channel = (id) => req(`/api/v1/channels/${enc(id)}`);
 export const channelVideos = (id, cont) => req(`/api/v1/channels/${enc(id)}/videos${cont ? `?continuation=${enc(cont)}` : ''}`);
 export const playlist = (id, page = 1) => req(`/api/v1/playlists/${enc(id)}?page=${page}`);
 export const trending = () => req('/api/v1/trending');
+export const comments = (id, { sort = 'top', continuation = '' } = {}) =>
+  req(`/api/v1/comments/${enc(id)}?sort_by=${sort}${continuation ? `&continuation=${enc(continuation)}` : ''}`);
 
 // ---------- helpers ----------
 export const thumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
