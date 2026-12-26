@@ -100,6 +100,20 @@ export class Engine extends EventTarget {
   get master() { return this.mode === 'muxed' ? this.v : this.a; }
   get currentTime() { return this.master.currentTime || 0; }
   get duration() { const d = this.master.duration; return Number.isFinite(d) ? d : 0; }
+  // How far ahead playback can go without stalling: the end of the buffered range around the
+  // playhead (for separate audio/video, whichever of the two has less).
+  bufferedEnd() {
+    const t = this.currentTime;
+    const end = (el) => {
+      const b = el.buffered;
+      for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.5 && b.end(i) >= t) return b.end(i);
+      return t;
+    };
+    let e = end(this.master);
+    if (this.mode === 'dual' && this.hasVideo) e = Math.min(e, end(this.v));
+    return e;
+  }
+
   get paused() { return this.master.paused && !this.buffering; }
 
   onMaster(el, type) {

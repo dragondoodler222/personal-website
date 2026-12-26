@@ -1077,6 +1077,17 @@ E.addEventListener('switchfail', () => {
   toast('Couldn’t load that quality');
 });
 E.addEventListener('meta', () => { $('#t-dur').textContent = fmtTime(E.duration); });
+// Seek bars show played (accent), loaded-ahead (light) and the rest (dim), like YouTube.
+function paintBars() {
+  const d = E.duration;
+  const buf = d ? Math.min(100, (E.bufferedEnd() / d) * 100) : 0;
+  for (const el of [$('#seek'), $('#fs-seek')]) {
+    const played = el.value / 10;
+    el.style.setProperty('--played', `${played}%`);
+    el.style.setProperty('--buffered', `${Math.max(played, buf)}%`);
+  }
+}
+setInterval(() => { if (P.current && document.visibilityState === 'visible') paintBars(); }, 1000);
 E.addEventListener('time', () => {
   const t = E.currentTime; const d = E.duration;
   if (!P.dragging) {
@@ -1089,6 +1100,7 @@ E.addEventListener('time', () => {
     $('#fs-cur').textContent = fmtTime(t);
     $('#fs-dur').textContent = fmtTime(d);
   }
+  paintBars();
   $('#mini-progress div').style.width = d ? `${(t / d) * 100}%` : '0';
   P.saveHistory();
   for (const s of P.segments) {
@@ -1218,10 +1230,10 @@ fsBtn('#fs-fwd', () => E.seek(E.currentTime + 10));
 fsBtn('#fs-rotate', () => playerEl.classList.toggle('rotate'));
 const fsSeek = $('#fs-seek');
 fsSeek.onclick = (e) => e.stopPropagation();
-fsSeek.oninput = () => { P.dragging = true; showFsUi(); $('#fs-cur').textContent = fmtTime((fsSeek.value / 1000) * E.duration); };
+fsSeek.oninput = () => { P.dragging = true; paintBars(); showFsUi(); $('#fs-cur').textContent = fmtTime((fsSeek.value / 1000) * E.duration); };
 fsSeek.onchange = () => { E.seek((fsSeek.value / 1000) * E.duration); P.dragging = false; showFsUi(); };
 const seek = $('#seek');
-seek.oninput = () => { P.dragging = true; $('#t-cur').textContent = fmtTime((seek.value / 1000) * E.duration); };
+seek.oninput = () => { P.dragging = true; paintBars(); $('#t-cur').textContent = fmtTime((seek.value / 1000) * E.duration); };
 seek.onchange = () => { E.seek((seek.value / 1000) * E.duration); P.dragging = false; };
 
 const vol = $('#vol');
