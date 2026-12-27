@@ -481,11 +481,11 @@ async function viewSubs(_, __, tk) {
   ]);
 }
 
-function pickFile(accept) {
+function pickFile(accept, multiple = false) {
   return new Promise((resolve) => {
     const i = document.createElement('input');
-    i.type = 'file'; i.accept = accept;
-    i.onchange = () => resolve(i.files[0] || null);
+    i.type = 'file'; i.accept = accept; i.multiple = multiple;
+    i.onchange = () => resolve(multiple ? [...i.files] : (i.files[0] || null));
     i.click();
   });
 }
@@ -568,16 +568,28 @@ async function viewDownloads(_, params, tk) {
     ${active.map((d) => `<div class="dl-row" data-dl="${esc(d.id)}">
       <img src="${api.thumb(d.id)}" alt="" onerror="this.style.visibility='hidden'">
       <div class="meta"><div class="t">${esc(d.meta.title)}</div>
-        <div class="s">${d.status === 'error' ? `⚠ ${esc(d.error)}` : d.status === 'queued' ? 'Queued' : `Downloading ${Math.round(d.progress * 100)}%`}${d.audioOnly ? ' · audio' : ''}</div>
+        <div class="s">${d.status === 'error' ? `⚠ ${esc(d.error)} · server down? Get it with yt-dlp and use ⋯ → Import files` : d.status === 'queued' ? 'Queued' : `Downloading ${Math.round(d.progress * 100)}%`}${d.audioOnly ? ' · audio' : ''}</div>
         <div class="bar"><div style="width:${Math.round((d.progress || 0) * 100)}%"></div></div></div>
       ${d.status === 'error' ? `<button class="icon-btn" data-retry="${esc(d.id)}">↻</button>` : ''}
       <button class="icon-btn" data-cancel="${esc(d.id)}">✕</button>
     </div>`).join('')}
     ${done.length ? `<div class="btn-bar"><button class="btn" id="dl-play">▶ Play all</button><button class="btn" id="dl-shuffle">⤮ Shuffle</button></div>` : ''}
-    ${done.length ? done.map((d) => card(d.meta, 'dl')).join('') : (active.length ? '' : '<p class="empty">No downloads here. Use ⋯ → Download on any video.</p>')}`);
-  // Offline thumbnails: swap in stored blobs when offline.
-  if (!navigator.onLine) {
-    for (const d of done) {
+    ${done.length ? done.map((d) => card(d.meta, 'dl')).join('') : (active.length ? '' : '<p class="empty">No downloads here. Use ⋯ → Download on any video.</p>')}
+    <details class="desc help"><summary>Import files made with yt-dlp</summary><div>If the servers are down, download with yt-dlp (on a computer, or on iPhone in the free a-Shell app after <code>pip install yt-dlp</code>), save the files to the Files app, then tap ⋯ → <b>Import files</b> here and select all of them.
+
+Video (no ffmpeg needed, gives separate video and audio files):
+<code>yt-dlp -f "bv[vcodec^=avc1][height&lt;=720],ba[ext=m4a]" -o "%(title)s [%(id)s].f%(format_id)s.%(ext)s" --write-info-json --write-thumbnail URL</code>
+
+Audio only:
+<code>yt-dlp -f "ba[ext=m4a]" --write-info-json --write-thumbnail URL</code>
+
+Or one merged file (needs ffmpeg):
+<code>yt-dlp -f "bv[vcodec^=avc1][height&lt;=1080]+ba[ext=m4a]/b[ext=mp4]" --merge-output-format mp4 --write-info-json URL</code>
+
+Files are matched by the <code>[video id]</code> in their names. The .info.json gives the title, channel and description; without it the file name is used. Use mp4 / m4a (H.264 + AAC): iPhone Safari can’t play VP9/AV1 or mkv. Works for playlists too.</div></details>`);
+  // Thumbnails from storage: when offline, and always for imported non-YouTube files.
+  {
+    for (const d of done.filter((x) => !navigator.onLine || !dl.isYouTubeId(x.id))) {
       const b = await dl.getBlob(d.id, 't');
       const img = view.querySelector(`.card[data-play="${CSS.escape(d.id)}"] img`);
       if (b && img) { img.src = URL.createObjectURL(b); img.style.visibility = ''; }
@@ -600,10 +612,26 @@ async function viewDownloads(_, params, tk) {
       { label: `Rename folder “${curFolder.name}”`, fn: async () => { const n = prompt('Folder name', curFolder.name); if (n?.trim()) { curFolder.name = n.trim(); await db.put('folders', curFolder); route(); } } },
       { label: `Delete folder “${curFolder.name}”`, sub: 'Downloads inside move to Unsorted', danger: true, fn: async () => { for (const d of rows.filter((x) => x.folderId === curFolder.id)) await dl.move(d.id, null); await db.del('folders', curFolder.id); location.hash = '#/downloads'; } },
     ] : []),
+    { label: 'Import files…', sub: 'Videos / audio made with yt-dlp (select the .info.json and thumbnails too)', fn: importMedia },
     { label: 'Make storage persistent', sub: 'Asks the browser not to evict downloads', fn: async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? 'Storage is persistent' : 'The browser declined (adding to Home Screen helps)'); route(); } },
     { label: 'Retry failed downloads', fn: async () => { for (const d of rows.filter((x) => x.status === 'error')) await dl.retry(d.id); } },
     { label: 'Delete all downloads in this view', danger: true, fn: async () => { if (confirm(`Delete ${inFolder.length} download(s)?`)) { for (const d of inFolder) { await dl.remove(d.id); downloadsMap.delete(d.id); } route(); } } },
   ]);
+}
+
+async function importMedia() {
+  const files = await pickFile('video/*,audio/*,image/*,.mp4,.m4a,.m4v,.mov,.mp3,.webm,.opus,.json,.jpg,.jpeg,.webp,.png', true);
+  if (!files?.length) return;
+  const f = new URLSearchParams(location.hash.split('?')[1] || '').get('f');
+  const folderId = f && f !== 'none' && f !== 'all' ? f : null;
+  toast(`Importing ${files.length} file(s)…`);
+  const res = await dl.importFiles(files, { folderId });
+  const ok = res.filter((r) => r.ok);
+  const bad = res.filter((r) => !r.ok);
+  for (const r of ok) downloadsMap.set(r.id, await db.get('downloads', r.id));
+  toast(!res.length ? 'No video or audio files found'
+    : `Imported ${ok.length}${bad.length ? ` · ${bad.length} failed: ${bad[0].error}` : ''}`);
+  route();
 }
 
 dl.events.addEventListener('change', async (e) => {
@@ -754,7 +782,7 @@ async function importBackup() {
     if (data.app !== 'tube') throw new Error('Not a Tube backup');
     for (const s of ['lists', 'remote', 'subs', 'history', 'folders']) for (const row of data[s] || []) await db.put(s, row);
     if (data.settings) for (const [k, v] of Object.entries(data.settings)) setSetting(k, v);
-    const missing = (data.downloads || []).filter((d) => !downloadsMap.has(d.id));
+    const missing = (data.downloads || []).filter((d) => !downloadsMap.has(d.id) && dl.isYouTubeId(d.id));
     await loadState();
     toast('Backup imported');
     if (missing.length && confirm(`Re-download ${missing.length} video(s) that were downloaded in the backup?`)) {
@@ -1015,7 +1043,7 @@ const P = {
         <button data-pact="more">⋯<span>More</span></button>
       </div>
       ${info.description ? `<details class="desc"><summary>Description</summary><div>${desc}</div></details>` : ''}
-      ${this.local && navigator.onLine === false ? '' : '<details class="desc comments" id="comments"><summary>Comments</summary><div id="c-body"></div></details>'}
+      ${(this.local && navigator.onLine === false) || !dl.isYouTubeId(m.id) ? '' : '<details class="desc comments" id="comments"><summary>Comments</summary><div id="c-body"></div></details>'}
       ${upNext.length ? `<h3 class="sec">Up next <a class="link" href="#/queue">Queue (${this.queue.length})</a></h3>${upNext.map((x, i) => card(x, `queue:${this.index + 1 + i}`)).join('')}` : ''}
       ${related.length ? `<h3 class="sec">Related</h3>${related.map((x) => card(x, 'related')).join('')}` : ''}`;
     const det = $('#comments');
