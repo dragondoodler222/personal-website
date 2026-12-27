@@ -568,14 +568,14 @@ async function viewDownloads(_, params, tk) {
     ${active.map((d) => `<div class="dl-row" data-dl="${esc(d.id)}">
       <img src="${api.thumb(d.id)}" alt="" onerror="this.style.visibility='hidden'">
       <div class="meta"><div class="t">${esc(d.meta.title)}</div>
-        <div class="s">${d.status === 'error' ? `⚠ ${esc(d.error)} · server down? Get it with yt-dlp and use ⋯ → Import files` : d.status === 'queued' ? 'Queued' : `Downloading ${Math.round(d.progress * 100)}%`}${d.audioOnly ? ' · audio' : ''}</div>
+        <div class="s">${d.status === 'error' ? `⚠ ${esc(d.error)}` : d.status === 'queued' ? 'Queued' : `Downloading ${Math.round(d.progress * 100)}%`}${d.audioOnly ? ' · audio' : ''}</div>
         <div class="bar"><div style="width:${Math.round((d.progress || 0) * 100)}%"></div></div></div>
       ${d.status === 'error' ? `<button class="icon-btn" data-retry="${esc(d.id)}">↻</button>` : ''}
       <button class="icon-btn" data-cancel="${esc(d.id)}">✕</button>
     </div>`).join('')}
     ${done.length ? `<div class="btn-bar"><button class="btn" id="dl-play">▶ Play all</button><button class="btn" id="dl-shuffle">⤮ Shuffle</button></div>` : ''}
     ${done.length ? done.map((d) => card(d.meta, 'dl')).join('') : (active.length ? '' : '<p class="empty">No downloads here. Use ⋯ → Download on any video.</p>')}
-    <details class="desc help"><summary>Import files made with yt-dlp</summary><div>If the servers are down, download with yt-dlp (on a computer, or on iPhone in the free a-Shell app after <code>pip install yt-dlp</code>), save the files to the Files app, then tap ⋯ → <b>Import files</b> here and select all of them.
+    ${params.get('help') ? `<details class="desc help" open><summary>Import files made with yt-dlp</summary><div>If the servers are down, download with yt-dlp (on a computer, or on iPhone in the free a-Shell app after <code>pip install yt-dlp</code>), save the files to the Files app, then tap ⋯ → <b>Import files</b> here and select all of them.
 
 Video (no ffmpeg needed, gives separate video and audio files):
 <code>yt-dlp -f "bv[vcodec^=avc1][height&lt;=720],ba[ext=m4a]" -o "%(title)s [%(id)s].f%(format_id)s.%(ext)s" --write-info-json --write-thumbnail URL</code>
@@ -586,7 +586,7 @@ Audio only:
 Or one merged file (needs ffmpeg):
 <code>yt-dlp -f "bv[vcodec^=avc1][height&lt;=1080]+ba[ext=m4a]/b[ext=mp4]" --merge-output-format mp4 --write-info-json URL</code>
 
-Files are matched by the <code>[video id]</code> in their names. The .info.json gives the title, channel and description; without it the file name is used. Use mp4 / m4a (H.264 + AAC): iPhone Safari can’t play VP9/AV1 or mkv. Works for playlists too.</div></details>`);
+Files are matched by the <code>[video id]</code> in their names. The .info.json gives the title, channel and description; without it the file name is used. Use mp4 / m4a (H.264 + AAC): iPhone Safari can’t play VP9/AV1 or mkv. Works for playlists too.</div></details>` : ''}`);
   // Thumbnails from storage: when offline, and always for imported non-YouTube files.
   {
     for (const d of done.filter((x) => !navigator.onLine || !dl.isYouTubeId(x.id))) {
@@ -613,6 +613,7 @@ Files are matched by the <code>[video id]</code> in their names. The .info.json 
       { label: `Delete folder “${curFolder.name}”`, sub: 'Downloads inside move to Unsorted', danger: true, fn: async () => { for (const d of rows.filter((x) => x.folderId === curFolder.id)) await dl.move(d.id, null); await db.del('folders', curFolder.id); location.hash = '#/downloads'; } },
     ] : []),
     { label: 'Import files…', sub: 'Videos / audio made with yt-dlp (select the .info.json and thumbnails too)', fn: importMedia },
+    { label: 'How to import from yt-dlp', fn: () => { location.hash = `#/downloads?${new URLSearchParams({ ...(folder !== 'all' ? { f: folder } : {}), help: 1 })}`; } },
     { label: 'Make storage persistent', sub: 'Asks the browser not to evict downloads', fn: async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? 'Storage is persistent' : 'The browser declined (adding to Home Screen helps)'); route(); } },
     { label: 'Retry failed downloads', fn: async () => { for (const d of rows.filter((x) => x.status === 'error')) await dl.retry(d.id); } },
     { label: 'Delete all downloads in this view', danger: true, fn: async () => { if (confirm(`Delete ${inFolder.length} download(s)?`)) { for (const d of inFolder) { await dl.remove(d.id); downloadsMap.delete(d.id); } route(); } } },
